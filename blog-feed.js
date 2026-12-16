@@ -56,6 +56,13 @@
         link.textContent = '네이버 블로그 원문 보기';
         body.append(meta, title, summary, link);
         card.append(body);
+        const caseHost = document.querySelector('#cases .cases');
+        if (caseHost && post.url && !Array.from(caseHost.querySelectorAll('.case-link')).some(link => link.href === post.url)) {
+          const caseCard = card.cloneNode(true);
+          const caseLink = caseCard.querySelector('.case-link');
+          if (caseLink) caseLink.textContent = '블로그에서 시공 후기 보기';
+          caseHost.prepend(caseCard);
+        }
         host.append(card);
       });
     })
