@@ -1,7 +1,9 @@
 import html
 import json
+import re
 import urllib.request
 import xml.etree.ElementTree as ET
+from email.utils import parsedate_to_datetime
 from pathlib import Path
 from bs4 import BeautifulSoup
 
@@ -19,8 +21,25 @@ channel = root.find("channel")
 items = channel.findall("item") if channel is not None else []
 OUT.parent.mkdir(parents=True, exist_ok=True)
 old = json.loads(OUT.read_text("utf-8")) if OUT.exists() else []
-known = {p.get("url") for p in old}
-new_items = [i for i in items if (i.findtext("link") or "").split("?")[0] not in known]
+if any("content" in post and "summary" not in post for post in old):
+    old = []
+known = {post.get("url") for post in old}
+last_date = None
+for post in old:
+    try:
+        date = parsedate_to_datetime(post.get("published", ""))
+        last_date = max(last_date, date) if last_date else date
+    except (TypeError, ValueError):
+        pass
+new_items = []
+for item in items:
+    url = (item.findtext("link") or "").split("?")[0]
+    try:
+        date = parsedate_to_datetime(item.findtext("pubDate") or "")
+    except (TypeError, ValueError):
+        date = None
+    if url and url not in known and (last_date is None or (date and date > last_date)):
+        new_items.append(item)
 if not old:
     new_items = new_items[:1]
 
@@ -32,28 +51,23 @@ for item in reversed(new_items):
         continue
     log_no = url.rstrip("/").split("/")[-1]
     post_url = f"https://blog.naver.com/PostView.naver?blogId=joick5&logNo={log_no}"
-    source = get(post_url)
-    soup = BeautifulSoup(source, "html.parser")
-    article = soup.select_one(".se-main-container")
+    page_soup = BeautifulSoup(get(post_url), "html.parser")
+    article = page_soup.select_one(".se-main-container")
     if article is None:
         continue
-    for node in article.select("script, style, iframe, video, audio, form"):
-        node.decompose()
+    image_urls = []
     for img in article.select("img"):
         src = img.get("data-lazy-src") or img.get("src") or ""
-        if not src.startswith("https://"):
-            img.decompose()
-            continue
-        img.attrs = {"src": src, "alt": img.get("alt", ""), "loading": "lazy"}
-    for node in article.find_all(True):
-        keep = {}
-        if node.name == "a" and node.get("href", "").startswith("http"):
-            keep = {"href": node["href"], "target": "_blank", "rel": "noopener noreferrer"}
-        if node.name not in ("div", "p", "span", "h1", "h2", "h3", "ul", "ol", "li", "figure", "figcaption", "br", "strong", "b", "em", "i", "a", "img"):
-            node.unwrap()
-        elif node.name != "img":
-            node.attrs = keep
-    old.append({"title": title, "url": url, "published": published, "content": article.decode_contents()})
+        if src.startswith("https://") and src not in image_urls:
+            image_urls.append(src)
+    desc = BeautifulSoup(item.findtext("description") or "", "html.parser").get_text(" ", strip=True)
+    summary = re.sub(r"\s+", " ", desc).strip()
+    summary = re.sub(r"\.{2,}$", "", summary)
+    if len(summary) > 260:
+        summary = summary[:257].rsplit(" ", 1)[0].rstrip(" ,;:") + "…"
+    old.append({"title": title, "url": url, "published": published, "summary": summary,
+                "beforeImage": image_urls[0] if image_urls else "",
+                "afterImage": image_urls[-1] if len(image_urls) > 1 else (image_urls[0] if image_urls else "")})
 
-if new_items:
+if new_items or not OUT.exists() or not old:
     OUT.write_text(json.dumps(old, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
