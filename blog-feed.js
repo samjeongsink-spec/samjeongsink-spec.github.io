@@ -39,7 +39,8 @@
         body.className = 'case-body';
         const meta = document.createElement('div');
         meta.className = 'case-place';
-        meta.textContent = post.published || '삼정싱크 블로그';
+        const metaParts = [post.area, post.service].filter(Boolean);
+        meta.textContent = metaParts.length ? metaParts.join(' · ') : (post.published || '삼정싱크 블로그');
         const title = document.createElement('h3');
         title.textContent = post.title || '삼정싱크 새 시공 글';
         const summary = document.createElement('p');
