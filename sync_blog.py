@@ -58,16 +58,27 @@ for item in reversed(new_items):
     image_urls = []
     for img in article.select("img"):
         src = img.get("data-lazy-src") or img.get("src") or ""
-        if src.startswith("https://") and src not in image_urls:
+        parent_link = img.find_parent("a")
+        link_classes = parent_link.get("class", []) if parent_link else []
+        is_social_button = "se-module-image-link-use" in link_classes or bool(re.search(r"/(?:btn|icon|logo|sns)[_-]", src, re.I))
+        is_photo = bool(re.search(r"\.(?:jpe?g|webp)(?:[?#]|$)", src, re.I))
+        if src.startswith("https://") and is_photo and not is_social_button and src not in image_urls:
             image_urls.append(src)
     desc = BeautifulSoup(item.findtext("description") or "", "html.parser").get_text(" ", strip=True)
-    summary = re.sub(r"\s+", " ", desc).strip()
-    summary = re.sub(r"\.{2,}$", "", summary)
-    if len(summary) > 260:
-        summary = summary[:257].rsplit(" ", 1)[0].rstrip(" ,;:") + "…"
+    desc = re.sub(r"\s+", " ", desc).strip()
+    sentences = [part.strip() for part in re.split(r"(?<=[.!?。])\s+", desc) if part.strip()]
+    summary = ""
+    for sentence in sentences:
+        if summary and len(summary) + len(sentence) + 1 > 250:
+            break
+        summary = (summary + " " + sentence).strip()
+    if not summary:
+        summary = desc[:247].rsplit(" ", 1)[0].rstrip(" ,;:") + ("…" if len(desc) > 247 else "")
+    if len(image_urls) >= 2:
+        before_image, after_image = image_urls[-2], image_urls[-1]
+    elif image_urls:
+        before_image = after_image = image_urls[0]
+    else:
+        before_image = after_image = ""
     old.append({"title": title, "url": url, "published": published, "summary": summary,
-                "beforeImage": image_urls[0] if image_urls else "",
-                "afterImage": image_urls[-1] if len(image_urls) > 1 else (image_urls[0] if image_urls else "")})
-
-if new_items or not OUT.exists() or not old:
-    OUT.write_text(json.dumps(old, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+                "beforeImage": before_image, "afterImage": after_image})
