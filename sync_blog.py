@@ -30,7 +30,9 @@ for item in reversed(new_items):
     published = item.findtext("pubDate") or ""
     if not url:
         continue
-    source = get(url)
+    log_no = url.rstrip("/").split("/")[-1]
+    post_url = f"https://blog.naver.com/PostView.naver?blogId=joick5&logNo={log_no}"
+    source = get(post_url)
     soup = BeautifulSoup(source, "html.parser")
     article = soup.select_one(".se-main-container")
     if article is None:
